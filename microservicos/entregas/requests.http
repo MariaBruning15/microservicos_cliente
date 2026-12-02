@@ -1,0 +1,29 @@
+### Criar entrega (pedido existente) - via Gateway
+POST http://localhost:3000/entregas
+Content-Type: application/json
+
+{
+  "pedido_id": 1,
+  "endereco": "Rua das Flores, 100"
+}
+
+### Criar entrega (pedido inexistente) - deve retornar 404
+POST http://localhost:3000/entregas
+Content-Type: application/json
+
+{
+  "pedido_id": 9999,
+  "endereco": "Rua das Flores, 100"
+}
+
+### Listar entregas
+GET http://localhost:3000/entregas
+
+### Buscar entrega por _id (troque pelo _id retornado)
+GET http://localhost:3000/entregas/COLE_AQUI_O_ID
+
+### Buscar entrega pelo pedido
+GET http://localhost:3000/entregas/pedido/1
+
+### Remover entrega (troque pelo _id retornado)
+DELETE http://localhost:3000/entregas/COLE_AQUI_O_ID

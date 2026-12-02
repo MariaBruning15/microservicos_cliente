@@ -23,6 +23,7 @@ services:
       - produtos
       - pedidos
       - clientes
+      - entregas
     networks:
       - app-network
 
@@ -79,9 +80,35 @@ services:
     networks:
       - app-network
 
+  entregas:
+    build: ./entregas
+    container_name: entregas
+    ports:
+      - "3004:3004"
+    environment:
+      - PORT=3004
+      - DATABASE_URL=mongodb://mongo:27017/entregas_db
+      - PEDIDOS_SERVICE_URL=http://pedidos:3002
+    depends_on:
+      - mongo
+      - pedidos
+    networks:
+      - app-network
+
+  mongo:
+    image: mongo:7
+    container_name: mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodata:/data/db
+    networks:
+      - app-network
+
 networks:
   app-network:
     driver: bridge
 
 volumes:
   pgdata:
+  mongodata:
