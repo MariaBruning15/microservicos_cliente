@@ -6,7 +6,7 @@ Content-Type: application/json
   "nome": "Joao",
   "sobrenome": "Oliveira",
   "telefone": "46991112222",
-  "email": "joao@email.com"
+  "email": "joao2@email.com"
 }
 
 ### Listar clientes

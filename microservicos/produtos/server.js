@@ -1,10 +1,27 @@
-const express = require('express');
-const db = require('./db');
+require("dotenv").config();
+
+const express = require("express");
+const axios = require("axios");
+const mongoose = require("mongoose");
+const connectDB = require("./db");
 
 const app = express();
+
+
+const PRODUTOS_URL =
+    process.env.PRODUTOS_URL || "http://localhost:3001";
+
 app.use(express.json());
 
-const PORT = process.env.PORT || 3001;
+connectDB();
+
+const pedidoSchema = new mongoose.Schema({
+    produto_id: Number,
+    nome_produto: String,
+    preco_unitario: Number,
+    quantidade: Number,
+    total: Number
+});
 
 app.get('/produtos', async (req, res) => {
   try {
@@ -16,7 +33,7 @@ app.get('/produtos', async (req, res) => {
   }
 });
 
-// GET /produtos/:id - Consultar produto por ID
+
 app.get('/produtos/:id', async (req, res) => {
   const { id } = req.params;
   try {
