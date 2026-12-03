@@ -1,102 +1,282 @@
+
+require('dotenv').config();
+
+const dns = require('dns');
+dns.setServers(['8.8.8.8', '8.8.4.4']);
+
 const express = require('express');
-const db = require('./db');
+const mongoose = require('mongoose');
+const { connect } = require('./db');
 
 const app = express();
+
 app.use(express.json());
 
 const PORT = process.env.PORT || 3002;
-const CLIENTES_SERVICE_URL = process.env.CLIENTES_SERVICE_URL || 'http://clientes:3003';
+
+const CLIENTES_SERVICE_URL =
+  process.env.CLIENTES_SERVICE_URL || 'http://localhost:3003';
+
+
+const STATUS_VALIDOS = [
+  'PENDENTE',
+  'PROCESSANDO',
+  'ENVIADO',
+  'ENTREGUE',
+  'CANCELADO'
+];
+
+
+const itemPedidoSchema = new mongoose.Schema(
+  {
+    produto_id: {
+      type: Number,
+      required: true
+    },
+
+    quantidade: {
+      type: Number,
+      required: true,
+      min: 1
+    },
+
+    preco_unitario: {
+      type: Number,
+      required: true,
+      min: 0
+    }
+  },
+  {
+    _id: false
+  }
+);
+
+
+const pedidoSchema = new mongoose.Schema(
+  {
+    cliente_id: {
+      type: String,
+      required: true,
+      trim: true
+    },
+
+    itens: {
+      type: [itemPedidoSchema],
+      required: true,
+      validate: {
+        validator: function (itens) {
+          return Array.isArray(itens) && itens.length > 0;
+        },
+        message: 'O pedido deve possuir pelo menos um item.'
+      }
+    },
+
+    valor_total: {
+      type: Number,
+      required: true,
+      min: 0
+    },
+
+    status: {
+      type: String,
+      enum: STATUS_VALIDOS,
+      default: 'PENDENTE'
+    }
+  },
+  {
+    timestamps: {
+      createdAt: 'criado_em',
+      updatedAt: 'atualizado_em'
+    }
+  }
+);
+
+const Pedido = mongoose.model('Pedido', pedidoSchema);
+
+
+async function buscarCliente(clienteId) {
+  const url =
+    `${CLIENTES_SERVICE_URL}/clientes/${encodeURIComponent(clienteId)}`;
+
+  let resposta;
+
+  try {
+    resposta = await fetch(url);
+  } catch (error) {
+    console.error('Falha ao conectar com Clientes:', error.message);
+
+    throw new Error(
+      'Não foi possível estabelecer comunicação com o serviço de Clientes.'
+    );
+  }
+
+  if (resposta.status === 404) {
+    return null;
+  }
+
+  if (!resposta.ok) {
+    const detalhes = await resposta.text();
+
+    console.error(
+      'Resposta do serviço Clientes:',
+      resposta.status,
+      detalhes
+    );
+
+    throw new Error(
+      `Serviço de Clientes retornou HTTP ${resposta.status}.`
+    );
+  }
+
+  return await resposta.json();
+}
+
 
 app.get('/pedidos', async (req, res) => {
   try {
-    const result = await db.query('SELECT * FROM pedidos ORDER BY id DESC');
-    res.status(200).json(result.rows);
+    const pedidos = await Pedido.find().sort({ criado_em: -1 });
+
+    return res.status(200).json(pedidos);
+
   } catch (error) {
     console.error('Erro ao listar pedidos:', error);
-    res.status(500).json({ error: 'Erro interno do servidor' });
+
+    return res.status(500).json({
+      error: 'Erro interno ao listar pedidos.',
+      detalhes: error.message
+    });
   }
 });
+
 
 app.get('/pedidos/:id', async (req, res) => {
   const { id } = req.params;
-  try {
-    const pedidoResult = await db.query('SELECT * FROM pedidos WHERE id = $1', [id]);
-    if (pedidoResult.rows.length === 0) {
-      return res.status(404).json({ error: 'Pedido não encontrado' });
-    }
 
-    const itensResult = await db.query('SELECT * FROM itens_pedido WHERE pedido_id = $1', [id]);
-    
-    const pedido = pedidoResult.rows[0];
-    pedido.itens = itensResult.rows;
-
-    res.status(200).json(pedido);
-  } catch (error) {
-    console.error('Erro ao buscar pedido:', error);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-});
-
-app.post('/pedidos', async (req, res) => {
-  const { cliente_id, itens } = req.body;
-
-  if (!cliente_id || !itens || !Array.isArray(itens) || itens.length === 0) {
+  if (!mongoose.isValidObjectId(id)) {
     return res.status(400).json({
-      error: 'É necessário informar o "cliente_id" e ao menos um item em "itens".'
+      error: 'ID do pedido inválido.'
     });
   }
 
   try {
-    const clienteResponse = await fetch(`${CLIENTES_SERVICE_URL}/clientes/${cliente_id}`);
-    
-    if (clienteResponse.status === 404) {
-      return res.status(400).json({ error: 'Cliente não encontrado.' });
+    const pedido = await Pedido.findById(id);
+
+    if (!pedido) {
+      return res.status(404).json({
+        error: 'Pedido não encontrado.'
+      });
     }
 
-    if (!clienteResponse.ok) {
-      return res.status(500).json({ error: 'Falha na comunicação com o serviço' });
-    }
+    return res.status(200).json(pedido);
 
-    let valorTotal = 0;
-    for (const item of itens) {
-      if (!item.produto_id || !item.quantidade || !item.preco_unitario) {
-        return res.status(400).json({ error: 'Todos os itens devem ter produto_id, quantidade e preco_unitario.' });
-      }
-      valorTotal += item.quantidade * item.preco_unitario;
-    }
-
-    const insertPedidoQuery = `
-      INSERT INTO pedidos (cliente_id, valor_total, status)
-      VALUES ($1, $2, $3)
-      RETURNING *;
-    `;
-    const pedidoResult = await db.query(insertPedidoQuery, [cliente_id, valorTotal, 'PENDENTE']);
-    const novoPedido = pedidoResult.rows[0];
-
-    const insertItemQuery = `
-      INSERT INTO itens_pedido (pedido_id, produto_id, quantidade, preco_unitario)
-      VALUES ($1, $2, $3, $4)
-      RETURNING *;
-    `;
-
-    novoPedido.itens = [];
-    for (const item of itens) {
-      const itemResult = await db.query(insertItemQuery, [
-        novoPedido.id,
-        item.produto_id,
-        item.quantidade,
-        item.preco_unitario
-      ]);
-      novoPedido.itens.push(itemResult.rows[0]);
-    }
-
-    res.status(201).json(novoPedido);
   } catch (error) {
-    console.error('Erro ao criar pedido:', error);
-    res.status(500).json({ error: 'Erro interno ao processar o pedido.' });
+    console.error('Erro ao consultar pedido:', error);
+
+    return res.status(500).json({
+      error: 'Erro interno ao consultar pedido.',
+      detalhes: error.message
+    });
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Microserviço de pedidos rodando na porta ${PORT}`);
+
+
+app.post('/pedidos', async (req, res) => {
+  try {
+    const { cliente_id, itens } = req.body || {};
+
+
+    if (
+      !cliente_id ||
+      typeof cliente_id !== 'string' ||
+      !cliente_id.trim()
+    ) {
+      return res.status(400).json({
+        error: 'O campo cliente_id é obrigatório.'
+      });
+    }
+
+    const clienteId = cliente_id.trim();
+
+    if (!mongoose.isValidObjectId(clienteId)) {
+      return res.status(400).json({
+        error: 'O ID do cliente informado é inválido.'
+      });
+    }
+
+
+    if (!Array.isArray(itens) || itens.length === 0) {
+      return res.status(400).json({
+        error: 'O pedido deve possuir pelo menos um item.'
+      });
+    }
+
+    for (const item of itens) {
+      if (
+        !Number.isInteger(item.produto_id) ||
+        !Number.isInteger(item.quantidade) ||
+        item.quantidade < 1 ||
+        typeof item.preco_unitario !== 'number' ||
+        !Number.isFinite(item.preco_unitario) ||
+        item.preco_unitario < 0
+      ) {
+        return res.status(400).json({
+          error: 'Um ou mais itens possuem dados inválidos.'
+        });
+      }
+    }
+
+
+    const cliente = await buscarCliente(clienteId);
+
+    if (!cliente) {
+      return res.status(404).json({
+        error: 'Cliente não encontrado.'
+      });
+    }
+
+
+    const valorTotal = itens.reduce((total, item) => {
+      return total + item.quantidade * item.preco_unitario;
+    }, 0);
+
+   
+    const novoPedido = await Pedido.create({
+      cliente_id: clienteId,
+      itens: itens,
+      valor_total: Number(valorTotal.toFixed(2)),
+      status: 'PENDENTE'
+    });
+
+    return res.status(201).json({
+      mensagem: 'Pedido criado com sucesso.',
+      cliente: {
+        _id: cliente._id,
+        nome: cliente.nome,
+        sobrenome: cliente.sobrenome
+      },
+      pedido: novoPedido
+    });
+
+  } catch (error) {
+    console.error('Erro ao criar pedido:', error);
+
+    return res.status(500).json({
+      error: 'Erro interno ao processar o pedido.',
+      detalhes: error.message
+    });
+  }
 });
+
+
+connect()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Microserviço de pedidos rodando na porta ${PORT}`);
+      console.log(`Serviço Clientes configurado em: ${CLIENTES_SERVICE_URL}`);
+    });
+  })
+  .catch((error) => {
+    console.error('Erro ao iniciar o serviço Pedidos:', error.message);
+    process.exit(1);
+  });
