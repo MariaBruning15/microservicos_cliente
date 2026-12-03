@@ -1,7 +1,5 @@
 const mongoose = require('mongoose');
 
-// Conecta ao MongoDB usando a variável de ambiente DATABASE_URL.
-// Tenta algumas vezes, pois o Mongo pode demorar a ficar pronto no Docker Compose.
 const connect = async () => {
   const url = process.env.DATABASE_URL;
 
