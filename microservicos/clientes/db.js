@@ -1,34 +1,34 @@
-const { Pool } = require('pg');
 
-const pool = new Pool({
-  host: process.env.DB_HOST || 'postgres',
-  port: process.env.DB_PORT || 5432,
-  user: process.env.DB_USER || 'postgres',
-  password: process.env.DB_PASSWORD || 'postgres',
-  database: process.env.DB_NAME || 'clientes_db',
-});
+const mongoose = require('mongoose');
 
-// Inicialização automática da tabela no banco
-const initDb = async () => {
-  const createTableQuery = `
-    CREATE TABLE IF NOT EXISTS clientes (
-      id SERIAL PRIMARY KEY,
-      nome VARCHAR(100) NOT NULL,
-      sobrenome VARCHAR(100) NOT NULL,
-      telefone VARCHAR(20),
-      email VARCHAR(150) NOT NULL UNIQUE
-    );
-  `;
-  try {
-    await pool.query(createTableQuery);
-    console.log('Tabela "clientes" criada com sucesso.');
-  } catch (err) {
-    console.error('Erro ao criar o banco de dados', err);
+const connect = async () => {
+  const url = process.env.DATABASE_URL;
+
+  if (!url) {
+    throw new Error('Variável de ambiente DATABASE_URL não definida.');
   }
+
+  const maxTentativas = 10;
+
+  for (let tentativa = 1; tentativa <= maxTentativas; tentativa++) {
+    try {
+      await mongoose.connect(url);
+
+      console.log('Conectado ao MongoDB.');
+
+      return;
+    } catch (err) {
+      console.error(
+        `Falha ao conectar no MongoDB (tentativa ${tentativa}/${maxTentativas}): ${err.message}`
+      );
+
+      if (tentativa < maxTentativas) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+    }
+  }
+
+  throw new Error('Não foi possível conectar ao MongoDB.');
 };
 
-initDb();
-
-module.exports = {
-  query: (text, params) => pool.query(text, params),
-};
+module.exports = { connect };
